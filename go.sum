@@ -1,5 +1,5 @@
-github.com/gmb-lib/go-platform-kit v1.13.0 h1:DeoUXL4Eq309u9Ufhx9PleW/qMmkR8OXQoUHRcuAkYo=
-github.com/gmb-lib/go-platform-kit v1.13.0/go.mod h1:FtcG128HmBeFcaO/+SSzxU9ZpkB52rhZFLJIYH2R9CI=
+github.com/gmb-lib/go-platform-kit v1.15.0 h1:a/NVsVYyo4fec3kJiape49qtdnWweYdjKob72Zum8PY=
+github.com/gmb-lib/go-platform-kit v1.15.0/go.mod h1:kTCmZDcz1Hx0efkDMSnt+RogU56LQoQncSG+AwVUKbE=
 github.com/go-quicktest/qt v1.102.0 h1:HSQxCeh5YZH3EL3W39ixjtyaEhcWSXQHtHnMBzSs474=
 github.com/go-quicktest/qt v1.102.0/go.mod h1:p4lGIVX+8Wa6ZPNDvqcxq36XpUDLh42FLetFU7odllI=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
