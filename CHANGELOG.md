@@ -3,6 +3,17 @@
 Notable changes to this library, newest first, per release. Written for whoever hosts the library or
 receives its deliveries.
 
+## v0.4.0
+
+**Requires Go 1.27.5** (was 1.27.4) **and go-platform-kit v1.15.0**, which brings Azugo v0.52 to a service that
+takes this version. No source change in this library.
+
+### Changed
+
+- **go-platform-kit v1.15.0**, with the remaining dependency graph refreshed. Read go-platform-kit v1.15.0's entry for
+  what Azugo v0.52 changes for a service (cookies secure by default and `CookieDefaultSecurity()` removed, the request
+  context after the request ends, forwarded headers read from the right).
+
 ## v0.3.0
 
 **Requires Go 1.27.4** (was 1.27.3). No source change in this library: every exported symbol, signature and behaviour is as in v0.2.3.
