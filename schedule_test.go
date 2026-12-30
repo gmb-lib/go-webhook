@@ -63,7 +63,7 @@ func TestClassify(t *testing.T) {
 		{401, nil, OutcomeDrop},
 		{404, nil, OutcomeDrop},
 		{410, nil, OutcomeDrop},
-		{301, nil, OutcomeDrop},
+		{301, nil, OutcomeRetry},
 	}
 	for _, c := range cases {
 		if got := Classify(c.status, c.err); got != c.want {
