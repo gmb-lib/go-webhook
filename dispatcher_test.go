@@ -13,6 +13,9 @@ import (
 	"github.com/gmb-lib/go-platform-kit/propagation"
 )
 
+// subscribeErr keeps only the error of a Subscribe.
+func subscribeErr(_ string, err error) error { return err }
+
 // fakeClock is a settable time source shared by the dispatcher and the worker.
 type fakeClock struct {
 	mu sync.Mutex
@@ -70,11 +73,11 @@ func TestPublishFansOutToMatchingSubscriptionsOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(disp.Subscribe(ctx, Subscription{ID: "all", ClientID: "acme", EndpointURL: "https://a/all", Enabled: true}))
-	must(disp.Subscribe(ctx, Subscription{ID: "onlyx", ClientID: "acme", EndpointURL: "https://a/x", Enabled: true, EventTypes: []string{"x"}}))
-	must(disp.Subscribe(ctx, Subscription{ID: "off", ClientID: "acme", EndpointURL: "https://a/off", Enabled: false}))
-	must(disp.Subscribe(ctx, Subscription{ID: "other", ClientID: "someone-else", EndpointURL: "https://o/all", Enabled: true}))
-	if err := disp.Subscribe(ctx, Subscription{ID: "bad", ClientID: "acme"}); err == nil {
+	must(subscribeErr(disp.Subscribe(ctx, Subscription{ID: "all", ClientID: "acme", EndpointURL: "https://a/all", Enabled: true})))
+	must(subscribeErr(disp.Subscribe(ctx, Subscription{ID: "onlyx", ClientID: "acme", EndpointURL: "https://a/x", Enabled: true, EventTypes: []string{"x"}})))
+	must(subscribeErr(disp.Subscribe(ctx, Subscription{ID: "off", ClientID: "acme", EndpointURL: "https://a/off", Enabled: false})))
+	must(subscribeErr(disp.Subscribe(ctx, Subscription{ID: "other", ClientID: "someone-else", EndpointURL: "https://o/all", Enabled: true})))
+	if _, err := disp.Subscribe(ctx, Subscription{ID: "bad", ClientID: "acme"}); err == nil {
 		t.Fatal("a subscription without an endpoint must be refused")
 	}
 
@@ -113,7 +116,7 @@ func TestWorkerRetriesThenDeliversWithVerifiableSignature(t *testing.T) {
 	clock := &fakeClock{t: time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)}
 	disp := &InProcess{Store: store, Clock: clock.Now}
 	current, previous := testSecret("cur"), testSecret("prev")
-	if err := disp.Subscribe(ctx, Subscription{
+	if _, err := disp.Subscribe(ctx, Subscription{
 		ID: "s", ClientID: "acme", EndpointURL: srv.URL, Enabled: true,
 		Secrets: []Secret{{Value: current}, {Value: previous, ExpiresAt: clock.Now().Add(time.Hour)}},
 	}); err != nil {
@@ -215,7 +218,7 @@ func TestWorkerSendsNoCorrelationHeaderWhenTheEventHasNone(t *testing.T) {
 	store := NewMemoryStore()
 	clock := &fakeClock{t: time.Unix(1757170123, 0)}
 	disp := &InProcess{Store: store, Clock: clock.Now}
-	_ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "c", EndpointURL: srv.URL, Enabled: true, Secrets: []Secret{{Value: testSecret("k")}}})
+	_, _ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "c", EndpointURL: srv.URL, Enabled: true, Secrets: []Secret{{Value: testSecret("k")}}})
 	ds, _ := disp.Publish(ctx, Event{ID: "e", ClientID: "c", Type: "t", Payload: []byte(`{}`)})
 	w := &Worker{Store: store, Clock: clock.Now, Jitter: NoJitter}
 	if n, err := w.RunOnce(ctx, 0); err != nil || n != 1 {
@@ -242,7 +245,7 @@ func TestWorkerDropsOnClientErrorAndDeadLettersWhenExhausted(t *testing.T) {
 	store := NewMemoryStore()
 	clock := &fakeClock{t: time.Unix(1757170123, 0)}
 	disp := &InProcess{Store: store, Clock: clock.Now}
-	_ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "c", EndpointURL: srv.URL, Enabled: true, Secrets: []Secret{{Value: testSecret("k")}}})
+	_, _ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "c", EndpointURL: srv.URL, Enabled: true, Secrets: []Secret{{Value: testSecret("k")}}})
 	ds, _ := disp.Publish(ctx, Event{ID: "e", ClientID: "c", Type: "t", Payload: []byte(`{}`)})
 	w := &Worker{Store: store, Clock: clock.Now, Jitter: NoJitter, Schedule: Schedule{time.Second, time.Second}}
 
@@ -274,7 +277,7 @@ func TestWorkerRefusesToSendUnsignedAndHonoursDisable(t *testing.T) {
 	disp := &InProcess{Store: store, Clock: clock.Now}
 
 	// No active secret: never sent, retried on the schedule (the host will fix the subscription).
-	_ = disp.Subscribe(ctx, Subscription{ID: "nosecret", ClientID: "c", EndpointURL: srv.URL, Enabled: true,
+	_, _ = disp.Subscribe(ctx, Subscription{ID: "nosecret", ClientID: "c", EndpointURL: srv.URL, Enabled: true,
 		Secrets: []Secret{{Value: testSecret("x"), ExpiresAt: clock.Now().Add(-time.Second)}}})
 	ds, _ := disp.Publish(ctx, Event{ID: "e", ClientID: "c", Type: "t", Payload: []byte(`{}`)})
 	w := &Worker{Store: store, Clock: clock.Now, Jitter: NoJitter}
@@ -284,9 +287,9 @@ func TestWorkerRefusesToSendUnsignedAndHonoursDisable(t *testing.T) {
 	}
 
 	// Disabled after queueing: dropped, not sent.
-	_ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "d", EndpointURL: srv.URL, Enabled: true, Secrets: []Secret{{Value: testSecret("k")}}})
+	_, _ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "d", EndpointURL: srv.URL, Enabled: true, Secrets: []Secret{{Value: testSecret("k")}}})
 	ds2, _ := disp.Publish(ctx, Event{ID: "e2", ClientID: "d", Type: "t", Payload: []byte(`{}`)})
-	_ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "d", EndpointURL: srv.URL, Enabled: false, Secrets: []Secret{{Value: testSecret("k")}}})
+	_, _ = disp.Subscribe(ctx, Subscription{ID: "s", ClientID: "d", EndpointURL: srv.URL, Enabled: false, Secrets: []Secret{{Value: testSecret("k")}}})
 	_, _ = w.RunOnce(ctx, 0)
 	if d := mustDelivery(t, store, ds2[0].ID); d.Status != StatusDropped || rcv.served.Load() != 0 {
 		t.Fatalf("a disabled subscription is not sent to: %+v served=%d", d, rcv.served.Load())

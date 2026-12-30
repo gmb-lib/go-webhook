@@ -46,7 +46,7 @@ delivery can be refused once `t` is outside your tolerance window.
 | You answer | It means | The library does |
 |---|---|---|
 | any `2xx` | delivered | nothing more |
-| `429`, any `5xx`, or no answer (timeout, connection refused) | try again later | retries after 1 min · 5 min · 30 min · 2 h · 8 h · 24 h (each ±10 % jitter), then gives up (dead-letter) |
+| `429`, any `5xx`, a redirect (`3xx`, never followed), or no answer (timeout, connection refused) | try again later | retries after 1 min · 5 min · 30 min · 2 h · 8 h · 24 h (each ±10 % jitter), then gives up (dead-letter) |
 | any other `4xx` | you refuse this delivery as such | does not retry (dropped) — the same bytes would get the same answer |
 
 Delivery is **at least once** and **unordered**: a retry can arrive after a later event. Order on
@@ -91,8 +91,8 @@ worker := &webhook.Worker{                       // sends what is due, records w
     Schedule:  webhook.DefaultSchedule,          // or your own
 }
 
-// registration — once per receiver endpoint
-_ = disp.Subscribe(ctx, webhook.Subscription{
+// registration — once per receiver endpoint; it answers the subscription's ID
+id, err := disp.Subscribe(ctx, webhook.Subscription{
     ID: "sub_01", ClientID: "acme", EndpointURL: "https://dms.example/events", Enabled: true,
     Secrets:    []webhook.Secret{{Value: currentSecret}, {Value: previousSecret, ExpiresAt: rotationEnds}},
     EventTypes: []string{"order.completed"},     // empty = every type
@@ -103,7 +103,7 @@ _ = disp.Subscribe(ctx, webhook.Subscription{
 // background work and no header is sent.
 _, _ = disp.Publish(ctx, webhook.Event{ID: eventID, ClientID: "acme", Type: "order.completed", Payload: body, CorrelationID: correlationID})
 
-// delivering — one goroutine per process, or several processes against a claiming Store
+// delivering — one goroutine per process, or several processes against one Store
 go worker.Run(ctx, 5*time.Second, 100, errs)
 ```
 
@@ -116,6 +116,22 @@ whether the header names carry the host's own brand.
 schedule and jitter, the delivery states (`pending · retrying · delivered · dead-letter · dropped`), and
 that a subscription disabled after an event was queued is not sent to.
 
+A redirect is never followed, also when you give the worker your own `http.Client`: it sends through a
+copy of it and leaves yours as it is. A delivery whose subscription or event your `Store` answers
+`ErrNotFound` for ends as dead-letter, with the reason in `LastError`. Any other `Store` failure holds up
+that one delivery only; `RunOnce` sends the rest and returns the failures joined. `Worker.Timeout` may be
+at most half of `ClaimLease`.
+
+**Your `Store` must honour its context.** The worker ends the reads before a send when there is no longer
+room for the send within the claim, so that it can still write the rest back. A store that reads on past
+that deadline cannot be helped: enough slow failing reads at the front of the queue then keep everything
+behind them from being sent.
+
+A turn stops early when its context ends, or when the claim could run out during another attempt (the
+error then matches `ErrClaimRanOut`). What it did not try is written back as it was, so it keeps its
+place in the queue; once the claim has run out nothing is written back. `LastError` never holds the
+receiver's own status text: it is at most 512 bytes of printable UTF-8.
+
 ### Storing it
 
 `Store` is five kinds of read and write over subscriptions, events and deliveries; `MemoryStore` is the
@@ -123,8 +139,14 @@ complete reference implementation. For a database, [`sql/`](sql/) is the table s
 migrations into yours and map them, column for column, onto the Go types (`V1` the three tables, `V2` the
 event's `correlation_id`).
 Secrets are stored as **references** into your secret store, never as values; your `Store` resolves
-them when the worker asks. With several workers, claim rows as you read them
-(`FOR UPDATE SKIP LOCKED`) so no delivery is sent twice.
+them when the worker asks.
+
+**`Due` claims what it returns.** In one atomic step it moves each row's next attempt to
+`now + ClaimLease` (15 minutes) and returns the rows as they were before; `Update` then writes the real
+next time. A row lock alone is not enough: it ends with the transaction that read the row, before the
+request is sent, and the next worker reads the row again. The one statement that does it is in
+[`sql/README.md`](sql/README.md). A worker that dies before `Update` leaves its deliveries to be taken
+again when the claim runs out, and a worker does not start an attempt that could outlast its claim.
 
 ### Showing it
 

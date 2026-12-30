@@ -30,7 +30,7 @@ import (
 )
 
 // Version is the library version, sent as the User-Agent when a host does not set one.
-const Version = "0.2.0"
+const Version = "0.6.0"
 
 // Event is one thing that happened. ID must be stable across delivery attempts: a
 // receiver de-duplicates on it. Payload is the exact body sent — this package neither

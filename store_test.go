@@ -9,20 +9,26 @@ import (
 
 func TestMemoryStoreDueOrderingLimitAndTerminals(t *testing.T) {
 	ctx := context.Background()
-	m := NewMemoryStore()
 	now := time.Unix(1757170123, 0)
 
-	if err := m.Enqueue(ctx, []Delivery{
-		{ID: "late", Status: StatusRetrying, NextAttemptAt: now.Add(time.Hour)},
-		{ID: "b", Status: StatusPending, NextAttemptAt: now},
-		{ID: "a", Status: StatusPending, NextAttemptAt: now},
-		{ID: "older", Status: StatusRetrying, NextAttemptAt: now.Add(-time.Minute)},
-		{ID: "done", Status: StatusDelivered, NextAttemptAt: now.Add(-time.Hour)},
-		{ID: "dead", Status: StatusDeadLetter},
-		{ID: "dropped", Status: StatusDropped},
-	}); err != nil {
-		t.Fatal(err)
+	// Each Due claims what it hands out, so every read below starts from its own store.
+	filled := func() *MemoryStore {
+		m := NewMemoryStore()
+		if err := m.Enqueue(ctx, []Delivery{
+			{ID: "late", Status: StatusRetrying, NextAttemptAt: now.Add(time.Hour)},
+			{ID: "b", Status: StatusPending, NextAttemptAt: now},
+			{ID: "a", Status: StatusPending, NextAttemptAt: now},
+			{ID: "older", Status: StatusRetrying, NextAttemptAt: now.Add(-time.Minute)},
+			{ID: "done", Status: StatusDelivered, NextAttemptAt: now.Add(-time.Hour)},
+			{ID: "dead", Status: StatusDeadLetter},
+			{ID: "dropped", Status: StatusDropped},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		return m
 	}
+	m := filled()
 
 	due, err := m.Due(ctx, now, 0)
 	if err != nil {
@@ -42,12 +48,12 @@ func TestMemoryStoreDueOrderingLimitAndTerminals(t *testing.T) {
 		}
 	}
 
-	two, _ := m.Due(ctx, now, 2)
+	two, _ := filled().Due(ctx, now, 2)
 	if len(two) != 2 || two[0].ID != "older" || two[1].ID != "a" {
 		t.Fatalf("limit: %v", two)
 	}
 
-	later, _ := m.Due(ctx, now.Add(2*time.Hour), 0)
+	later, _ := filled().Due(ctx, now.Add(2*time.Hour), 0)
 	if len(later) != 4 || later[3].ID != "late" {
 		t.Fatalf("an hour later the late one is due last: %v", later)
 	}

@@ -3,6 +3,59 @@
 Notable changes to this library, newest first, per release. Written for whoever hosts the library or
 receives its deliveries.
 
+## v0.6.0
+
+A redirect is no longer followed, one broken delivery no longer stops the others, and two workers on one
+store no longer send the same delivery. **Two changes need work from a host:** `Subscribe` answers the
+subscription's ID, and a `Store` of your own has to claim in `Due`.
+
+### You must
+
+- **Take both results of `Subscribe`:** `id, err := disp.Subscribe(ctx, sub)`. A `Dispatcher` of your own
+  returns `(string, error)` too.
+- **Make your `Store`'s `Due` claim what it returns:** in one atomic step move each row's next attempt to
+  `now + webhook.ClaimLease` (15 minutes) and return the rows as they were. `sql/README.md` has the
+  statement; no new column. `Update` must write the next attempt it is given, and none when it is zero,
+  so that it replaces the claim.
+
+  A `Store` that does not claim still compiles, but lacks two things: two workers on it can send a
+  delivery twice (and one that stops early can write an old row over another's result), and when as many
+  deliveries as the limit, at the front of the queue, fail in the `Store`, those behind them wait.
+- **Make your `Store` honour its context.** The worker now ends the reads before a send when the claim no
+  longer has room for the send. A `Store` that reads on past that deadline cannot be helped: enough slow
+  failing reads at the front of the queue keep everything behind them from being sent.
+- **Answer `ErrNotFound` from `Subscription` and `Event` only for a record that does not exist:** the
+  worker now gives that delivery up for good.
+- **Keep `Worker.Timeout` at most half of `ClaimLease`** (7 minutes 30 seconds), or `RunOnce` refuses to
+  run.
+
+### Fixed
+
+- **Redirects are not followed**, also with your own `http.Client` (the worker uses a copy of it). Before,
+  a 301, 302 or 303 turned the call into a `GET` without the event, and a 200 to that counted as
+  delivered; a 307 or 308 sent the event to an address nobody registered. `Classify` now answers retry
+  for every 3xx: the delivery is tried again on the schedule and ends as dead-letter, with the redirect in
+  `LastError`. Receivers must answer at the address they registered.
+- **A delivery whose subscription or event is unknown ends as dead-letter** with the reason, instead of
+  ending the turn and every later one. Other `Store` failures hold up only their own delivery; `RunOnce`
+  sends the rest and returns the failures joined.
+- **The same delivery is not sent by two workers.** `MemoryStore.Due` claims too.
+- **`LastError` can always be stored.** It no longer holds the status text the receiver sent (only the code
+  and its standard name), and whatever it quotes from outside is cut to 512 bytes of printable UTF-8. A
+  database could refuse the old text, and the delivery was then sent over and over.
+- **A redirect with a `Location` that cannot be read** is recorded with its status, not as no answer.
+- **A result is recorded even if the context has ended,** so the event is not sent again for it. While the
+  context lives the write has no time limit of the worker's own; once it has ended, 5 seconds more.
+- **The default `User-Agent` names this version** (it still said 0.2.0).
+
+### Changed
+
+- While a worker holds a delivery, its `NextAttemptAt` in the store is the instant the claim runs out.
+- `RunOnce` returns how many results it recorded. It stops when its context ends (a send broken off that
+  way is not counted as an attempt), and when the claim could run out before another attempt's time limit
+  does; the error then matches the new `ErrClaimRanOut`. What it did not try is written back as it was and
+  is due at once; if the claim has already run out, nothing is written.
+
 ## v0.5.0
 
 **Requires go-platform-kit v1.16.0**, which brings Azugo v0.53 to a service that takes this version. No source change

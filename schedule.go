@@ -70,8 +70,9 @@ type Outcome int
 const (
 	// OutcomeDelivered — the receiver answered 2xx: done.
 	OutcomeDelivered Outcome = iota
-	// OutcomeRetry — the receiver was unreachable, timed out, asked for a pause (429) or
-	// failed on its side (5xx): try again on the schedule.
+	// OutcomeRetry — the receiver was unreachable, timed out, answered with a redirect
+	// (3xx, which is not followed), asked for a pause (429) or failed on its side
+	// (5xx): try again on the schedule.
 	OutcomeRetry
 	// OutcomeDrop — the receiver refused the delivery as such (any other 4xx): retrying
 	// the same bytes would get the same answer, so it is not tried again.
@@ -102,7 +103,7 @@ func Classify(status int, err error) Outcome {
 	switch {
 	case status >= 200 && status < 300:
 		return OutcomeDelivered
-	case status == 429, status >= 500:
+	case status >= 300 && status < 400, status == 429, status >= 500:
 		return OutcomeRetry
 	default:
 		return OutcomeDrop
